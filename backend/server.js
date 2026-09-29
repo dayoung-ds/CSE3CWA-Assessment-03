@@ -1,6 +1,7 @@
 require("dotenv").config();
 
 const express = require("express");
+const path = require("path");
 const passport = require("passport");
 const GitHubStrategy = require("passport-github2").Strategy;
 const jwt = require("jsonwebtoken");
@@ -97,7 +98,7 @@ app.get(
       maxAge: 60 * 60 * 1000,
     });
 
-    res.redirect(process.env.NODE_ENV === "production" ? "/dashboard" : "http://localhost:5173/dashboard");
+    res.redirect("/dashboard");
   }
 );
 
@@ -310,44 +311,14 @@ app.delete("/api/capsules/:id", requireAuth, (req, res) => {
   }
 });
 
-// Temporary authenticated dashboard confirmation.
-// React production dashboard will replace this during deployment integration.
-app.get("/dashboard", requireAuth, (req, res) => {
-  res.send(`
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>AI Capsule Dashboard</title>
-      </head>
-      <body style="font-family: Arial, sans-serif; padding: 40px;">
-        <h1>AI Capsule Dashboard</h1>
-        <p>Signed in as <strong>${req.user.username}</strong>.</p>
-        <p>Your application JWT was successfully verified.</p>
-        <p>The React dashboard will be connected to this protected route next.</p>
-      </body>
-    </html>
-  `);
-});
+// Serve the production React application
+const frontendDistPath = path.join(__dirname, "../frontend/dist");
 
-// Public landing page
-app.get("/", (req, res) => {
-  res.send(`
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>AI Capsule</title>
-      </head>
-      <body style="font-family: Arial, sans-serif; padding: 40px;">
-        <h1>AI Capsule</h1>
-        <p>A private library for saving, reviewing and improving AI prompts.</p>
-        <a href="/login">Login with GitHub</a>
-      </body>
-    </html>
-  `);
+app.use(express.static(frontendDistPath));
+
+// React Router fallback for non-API browser routes
+app.get(/^(?!\/api|\/login|\/auth\/).*/, (req, res) => {
+  res.sendFile(path.join(frontendDistPath, "index.html"));
 });
 
 app.listen(PORT, () => {

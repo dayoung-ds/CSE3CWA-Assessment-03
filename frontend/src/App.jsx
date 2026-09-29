@@ -28,7 +28,7 @@ function LandingPage() {
           prompts.
         </p>
 
-        <a className="login-button" href="http://localhost:3000/login">
+        <a className="login-button" href="/login">
           Login with GitHub
         </a>
       </div>
@@ -236,7 +236,7 @@ function Dashboard() {
           <h1>Authentication required</h1>
           <p>Please sign in with GitHub to access your AI Capsules.</p>
 
-          <a className="login-button" href="http://localhost:3000/login">
+          <a className="login-button" href="/login">
             Login with GitHub
           </a>
         </div>
