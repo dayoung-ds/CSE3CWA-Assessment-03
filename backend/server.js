@@ -97,7 +97,7 @@ app.get(
       maxAge: 60 * 60 * 1000,
     });
 
-    res.redirect("/dashboard");
+    res.redirect(process.env.NODE_ENV === "production" ? "/dashboard" : "http://localhost:5173/dashboard");
   }
 );
 

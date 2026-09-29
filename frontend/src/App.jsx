@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './App.css'
 
 const EMPTY_FORM = {
@@ -15,32 +16,84 @@ const EMPTY_FORM = {
   notes: '',
 }
 
-function App() {
+function LandingPage() {
+  return (
+    <div className="landing-page">
+      <div className="landing-card">
+        <p className="eyebrow">CSE3CWA Assessment 3</p>
+        <h1>AI Capsule</h1>
+
+        <p className="landing-description">
+          A private library for saving, reviewing and improving useful AI
+          prompts.
+        </p>
+
+        <a className="login-button" href="http://localhost:3000/login">
+          Login with GitHub
+        </a>
+      </div>
+    </div>
+  )
+}
+
+function Dashboard() {
+  const [user, setUser] = useState(null)
   const [capsules, setCapsules] = useState([])
   const [form, setForm] = useState(EMPTY_FORM)
   const [editingId, setEditingId] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [unauthorized, setUnauthorized] = useState(false)
   const [message, setMessage] = useState('')
 
-  async function loadCapsules() {
-    try {
-      const response = await fetch('/api/capsules')
+  async function loadUser() {
+    const response = await fetch('/api/me')
 
-      if (!response.ok) {
-        throw new Error('Failed to load capsules.')
-      }
-
-      const data = await response.json()
-      setCapsules(data)
-    } catch (error) {
-      setMessage(error.message)
-    } finally {
-      setLoading(false)
+    if (response.status === 401) {
+      setUnauthorized(true)
+      return false
     }
+
+    if (!response.ok) {
+      throw new Error('Failed to load user.')
+    }
+
+    const data = await response.json()
+    setUser(data)
+    return true
+  }
+
+  async function loadCapsules() {
+    const response = await fetch('/api/capsules')
+
+    if (response.status === 401) {
+      setUnauthorized(true)
+      return
+    }
+
+    if (!response.ok) {
+      throw new Error('Failed to load capsules.')
+    }
+
+    const data = await response.json()
+    setCapsules(data)
   }
 
   useEffect(() => {
-    loadCapsules()
+    async function initialiseDashboard() {
+      try {
+        const authenticated = await loadUser()
+
+        if (authenticated) {
+          await loadCapsules()
+        }
+      } catch (error) {
+        setMessage(error.message)
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    initialiseDashboard()
   }, [])
 
   function handleChange(event) {
@@ -81,6 +134,11 @@ function App() {
         },
         body: JSON.stringify(payload),
       })
+
+      if (response.status === 401) {
+        setUnauthorized(true)
+        return
+      }
 
       const data = await response.json()
 
@@ -135,6 +193,11 @@ function App() {
         method: 'DELETE',
       })
 
+      if (response.status === 401) {
+        setUnauthorized(true)
+        return
+      }
+
       const data = await response.json()
 
       if (!response.ok) {
@@ -152,15 +215,61 @@ function App() {
     }
   }
 
+  async function handleLogout() {
+    try {
+      await fetch('/api/logout', {
+        method: 'POST',
+      })
+    } finally {
+      window.location.href = '/'
+    }
+  }
+
+  if (loading) {
+    return <div className="status-page">Loading dashboard...</div>
+  }
+
+  if (unauthorized) {
+    return (
+      <div className="status-page">
+        <div className="landing-card">
+          <h1>Authentication required</h1>
+          <p>Please sign in with GitHub to access your AI Capsules.</p>
+
+          <a className="login-button" href="http://localhost:3000/login">
+            Login with GitHub
+          </a>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="app">
       <header className="hero">
-        <div>
-          <p className="eyebrow">CSE3CWA Assessment 3</p>
-          <h1>AI Capsule</h1>
-          <p className="subtitle">
-            Save, review and improve useful AI prompts in one place.
-          </p>
+        <div className="hero-content">
+          <div>
+            <p className="eyebrow">CSE3CWA Assessment 3</p>
+            <h1>AI Capsule</h1>
+            <p className="subtitle">
+              Save, review and improve useful AI prompts in one place.
+            </p>
+          </div>
+
+          <div className="user-area">
+            <span>
+              Signed in as{' '}
+              <strong>{user?.username || user?.displayName}</strong>
+            </span>
+
+            <button
+              type="button"
+              className="logout-button"
+              onClick={handleLogout}
+            >
+              Log out
+            </button>
+          </div>
         </div>
       </header>
 
@@ -326,15 +435,13 @@ function App() {
           <div className="section-heading">
             <div>
               <h2>Saved Capsules</h2>
-              <p>Your saved prompt records.</p>
+              <p>Your private prompt records.</p>
             </div>
 
             <span className="count">{capsules.length} saved</span>
           </div>
 
-          {loading ? (
-            <p>Loading capsules...</p>
-          ) : capsules.length === 0 ? (
+          {capsules.length === 0 ? (
             <div className="empty-state">
               <h3>No capsules yet</h3>
               <p>Create your first prompt record above.</p>
@@ -368,8 +475,7 @@ function App() {
                   <div className="metadata">
                     <span>{capsule.category || 'No category'}</span>
                     <span>
-                      Usefulness:{' '}
-                      {capsule.usefulness ?? 'Not rated'}
+                      Usefulness: {capsule.usefulness ?? 'Not rated'}
                     </span>
                     <span>
                       Reviewed: {capsule.reviewed ? 'Yes' : 'No'}
@@ -422,6 +528,18 @@ function App() {
         </section>
       </main>
     </div>
+  )
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   )
 }
 
