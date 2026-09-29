@@ -117,7 +117,7 @@ function Dashboard() {
     const payload = {
       ...form,
       usefulness:
-        form.usefulness === '' ? null : Number(form.usefulness),
+        form.usefulness === '' ? null : form.usefulness,
     }
 
     const url = editingId
@@ -349,12 +349,9 @@ function Dashboard() {
                   value={form.usefulness}
                   onChange={handleChange}
                 >
-                  <option value="">Not rated</option>
-                  <option value="1">1 - Poor</option>
-                  <option value="2">2</option>
-                  <option value="3">3 - Useful</option>
-                  <option value="4">4</option>
-                  <option value="5">5 - Excellent</option>
+                  <option value="">Select usefulness</option>
+                  <option value="Good">Good</option>
+                  <option value="Needs Improvement">Needs Improvement</option>
                 </select>
               </label>
 

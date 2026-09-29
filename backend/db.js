@@ -16,7 +16,7 @@ db.exec(`
     prompt_text TEXT NOT NULL,
     response_summary TEXT,
     category TEXT,
-    usefulness INTEGER,
+    usefulness TEXT,
     reviewed INTEGER NOT NULL DEFAULT 0 CHECK (reviewed IN (0, 1)),
     improved INTEGER NOT NULL DEFAULT 0 CHECK (improved IN (0, 1)),
     screenshot_url TEXT,

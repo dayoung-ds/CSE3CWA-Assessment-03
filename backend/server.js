@@ -316,6 +316,11 @@ const frontendDistPath = path.join(__dirname, "../frontend/dist");
 
 app.use(express.static(frontendDistPath));
 
+// Protect the dashboard itself with the verified application JWT.
+app.get("/dashboard", requireAuth, (req, res) => {
+  res.sendFile(path.join(frontendDistPath, "index.html"));
+});
+
 // React Router fallback for non-API browser routes
 app.get(/^(?!\/api|\/login|\/auth\/).*/, (req, res) => {
   res.sendFile(path.join(frontendDistPath, "index.html"));
