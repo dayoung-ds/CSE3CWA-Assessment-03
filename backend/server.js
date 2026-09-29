@@ -3,17 +3,15 @@ require("dotenv").config();
 const express = require("express");
 const passport = require("passport");
 const GitHubStrategy = require("passport-github2").Strategy;
+const jwt = require("jsonwebtoken");
+const cookieParser = require("cookie-parser");
 const db = require("./db");
 
 const app = express();
-
 const PORT = process.env.PORT || 3000;
 
-// Temporary development user for CRUD.
-// STEP 6-7 will replace this with the verified application JWT identity.
-const DEV_USER_ID = "development-user";
-
 app.use(express.json());
+app.use(cookieParser());
 
 passport.use(
   new GitHubStrategy(
@@ -35,6 +33,28 @@ passport.use(
 );
 
 app.use(passport.initialize());
+
+function requireAuth(req, res, next) {
+  const token = req.cookies.token;
+
+  if (!token) {
+    return res.status(401).json({ error: "Authentication required." });
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    req.user = {
+      id: String(decoded.id),
+      username: decoded.username,
+      displayName: decoded.displayName,
+    };
+
+    next();
+  } catch (error) {
+    return res.status(401).json({ error: "Invalid or expired token." });
+  }
+}
 
 // Public health check
 app.get("/api/health", (req, res) => {
@@ -58,42 +78,51 @@ app.get(
     session: false,
   }),
   (req, res) => {
-    const username = encodeURIComponent(req.user.username || "GitHub user");
+    const token = jwt.sign(
+      {
+        id: String(req.user.id),
+        username: req.user.username,
+        displayName: req.user.displayName,
+      },
+      process.env.JWT_SECRET,
+      {
+        expiresIn: "1h",
+      }
+    );
 
-    res.redirect(`/dashboard?oauth=success&user=${username}`);
+    res.cookie("token", token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 60 * 60 * 1000,
+    });
+
+    res.redirect("/dashboard");
   }
 );
 
-// Temporary OAuth verification page.
-// This will be replaced by the protected React dashboard after JWT is added.
-app.get("/dashboard", (req, res) => {
-  const oauthSuccess = req.query.oauth === "success";
-  const username = req.query.user || "GitHub user";
+// Current authenticated user
+app.get("/api/me", requireAuth, (req, res) => {
+  res.json({
+    id: req.user.id,
+    username: req.user.username,
+    displayName: req.user.displayName,
+  });
+});
 
-  if (!oauthSuccess) {
-    return res.redirect("/");
-  }
+// Logout
+app.post("/api/logout", (req, res) => {
+  res.clearCookie("token", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+  });
 
-  res.send(`
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>AI Capsule OAuth Test</title>
-      </head>
-      <body style="font-family: Arial, sans-serif; padding: 40px;">
-        <h1>GitHub OAuth successful</h1>
-        <p>Signed in as <strong>${username}</strong>.</p>
-        <p>The OAuth flow is working correctly.</p>
-        <p>JWT-protected dashboard access will be added next.</p>
-      </body>
-    </html>
-  `);
+  res.json({ message: "Logged out successfully." });
 });
 
 // READ
-app.get("/api/capsules", (req, res) => {
+app.get("/api/capsules", requireAuth, (req, res) => {
   try {
     const capsules = db
       .prepare(`
@@ -102,7 +131,7 @@ app.get("/api/capsules", (req, res) => {
         WHERE user_id = ?
         ORDER BY created_at DESC, id DESC
       `)
-      .all(DEV_USER_ID);
+      .all(req.user.id);
 
     res.json(capsules);
   } catch (error) {
@@ -112,7 +141,7 @@ app.get("/api/capsules", (req, res) => {
 });
 
 // CREATE
-app.post("/api/capsules", (req, res) => {
+app.post("/api/capsules", requireAuth, (req, res) => {
   try {
     const {
       project_name,
@@ -134,42 +163,42 @@ app.post("/api/capsules", (req, res) => {
       });
     }
 
-    const statement = db.prepare(`
-      INSERT INTO capsules (
-        user_id,
-        project_name,
-        prompt_title,
-        prompt_version,
-        prompt_text,
-        response_summary,
-        category,
-        usefulness,
-        reviewed,
-        improved,
-        screenshot_url,
-        notes
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    const result = statement.run(
-      DEV_USER_ID,
-      project_name.trim(),
-      prompt_title.trim(),
-      prompt_version || null,
-      prompt_text.trim(),
-      response_summary || null,
-      category || null,
-      usefulness ?? null,
-      reviewed ? 1 : 0,
-      improved ? 1 : 0,
-      screenshot_url || null,
-      notes || null
-    );
+    const result = db
+      .prepare(`
+        INSERT INTO capsules (
+          user_id,
+          project_name,
+          prompt_title,
+          prompt_version,
+          prompt_text,
+          response_summary,
+          category,
+          usefulness,
+          reviewed,
+          improved,
+          screenshot_url,
+          notes
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        req.user.id,
+        project_name.trim(),
+        prompt_title.trim(),
+        prompt_version || null,
+        prompt_text.trim(),
+        response_summary || null,
+        category || null,
+        usefulness ?? null,
+        reviewed ? 1 : 0,
+        improved ? 1 : 0,
+        screenshot_url || null,
+        notes || null
+      );
 
     const newCapsule = db
       .prepare("SELECT * FROM capsules WHERE id = ? AND user_id = ?")
-      .get(result.lastInsertRowid, DEV_USER_ID);
+      .get(result.lastInsertRowid, req.user.id);
 
     res.status(201).json(newCapsule);
   } catch (error) {
@@ -179,7 +208,7 @@ app.post("/api/capsules", (req, res) => {
 });
 
 // UPDATE
-app.put("/api/capsules/:id", (req, res) => {
+app.put("/api/capsules/:id", requireAuth, (req, res) => {
   try {
     const id = Number(req.params.id);
 
@@ -189,7 +218,7 @@ app.put("/api/capsules/:id", (req, res) => {
 
     const existingCapsule = db
       .prepare("SELECT * FROM capsules WHERE id = ? AND user_id = ?")
-      .get(id, DEV_USER_ID);
+      .get(id, req.user.id);
 
     if (!existingCapsule) {
       return res.status(404).json({ error: "Capsule not found." });
@@ -243,12 +272,12 @@ app.put("/api/capsules/:id", (req, res) => {
       screenshot_url || null,
       notes || null,
       id,
-      DEV_USER_ID
+      req.user.id
     );
 
     const updatedCapsule = db
       .prepare("SELECT * FROM capsules WHERE id = ? AND user_id = ?")
-      .get(id, DEV_USER_ID);
+      .get(id, req.user.id);
 
     res.json(updatedCapsule);
   } catch (error) {
@@ -258,7 +287,7 @@ app.put("/api/capsules/:id", (req, res) => {
 });
 
 // DELETE
-app.delete("/api/capsules/:id", (req, res) => {
+app.delete("/api/capsules/:id", requireAuth, (req, res) => {
   try {
     const id = Number(req.params.id);
 
@@ -268,7 +297,7 @@ app.delete("/api/capsules/:id", (req, res) => {
 
     const result = db
       .prepare("DELETE FROM capsules WHERE id = ? AND user_id = ?")
-      .run(id, DEV_USER_ID);
+      .run(id, req.user.id);
 
     if (result.changes === 0) {
       return res.status(404).json({ error: "Capsule not found." });
@@ -281,6 +310,28 @@ app.delete("/api/capsules/:id", (req, res) => {
   }
 });
 
+// Temporary authenticated dashboard confirmation.
+// React production dashboard will replace this during deployment integration.
+app.get("/dashboard", requireAuth, (req, res) => {
+  res.send(`
+    <!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>AI Capsule Dashboard</title>
+      </head>
+      <body style="font-family: Arial, sans-serif; padding: 40px;">
+        <h1>AI Capsule Dashboard</h1>
+        <p>Signed in as <strong>${req.user.username}</strong>.</p>
+        <p>Your application JWT was successfully verified.</p>
+        <p>The React dashboard will be connected to this protected route next.</p>
+      </body>
+    </html>
+  `);
+});
+
+// Public landing page
 app.get("/", (req, res) => {
   res.send(`
     <!DOCTYPE html>
