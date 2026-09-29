@@ -1,35 +1,107 @@
 require("dotenv").config();
 
 const express = require("express");
+const passport = require("passport");
+const GitHubStrategy = require("passport-github2").Strategy;
 const db = require("./db");
 
 const app = express();
 
 const PORT = process.env.PORT || 3000;
 
-// Temporary development user.
-// This will be replaced by the authenticated user from the verified JWT.
+// Temporary development user for CRUD.
+// STEP 6-7 will replace this with the verified application JWT identity.
 const DEV_USER_ID = "development-user";
 
 app.use(express.json());
+
+passport.use(
+  new GitHubStrategy(
+    {
+      clientID: process.env.GITHUB_CLIENT_ID,
+      clientSecret: process.env.GITHUB_CLIENT_SECRET,
+      callbackURL: process.env.GITHUB_CALLBACK_URL,
+    },
+    (accessToken, refreshToken, profile, done) => {
+      const user = {
+        id: String(profile.id),
+        username: profile.username,
+        displayName: profile.displayName || profile.username,
+      };
+
+      return done(null, user);
+    }
+  )
+);
+
+app.use(passport.initialize());
 
 // Public health check
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
-// READ - Get all capsules owned by the current user
+// Start GitHub OAuth
+app.get(
+  "/login",
+  passport.authenticate("github", {
+    scope: ["read:user"],
+    session: false,
+  })
+);
+
+// GitHub OAuth callback
+app.get(
+  "/auth/github/callback",
+  passport.authenticate("github", {
+    failureRedirect: "/?login=failed",
+    session: false,
+  }),
+  (req, res) => {
+    const username = encodeURIComponent(req.user.username || "GitHub user");
+
+    res.redirect(`/dashboard?oauth=success&user=${username}`);
+  }
+);
+
+// Temporary OAuth verification page.
+// This will be replaced by the protected React dashboard after JWT is added.
+app.get("/dashboard", (req, res) => {
+  const oauthSuccess = req.query.oauth === "success";
+  const username = req.query.user || "GitHub user";
+
+  if (!oauthSuccess) {
+    return res.redirect("/");
+  }
+
+  res.send(`
+    <!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>AI Capsule OAuth Test</title>
+      </head>
+      <body style="font-family: Arial, sans-serif; padding: 40px;">
+        <h1>GitHub OAuth successful</h1>
+        <p>Signed in as <strong>${username}</strong>.</p>
+        <p>The OAuth flow is working correctly.</p>
+        <p>JWT-protected dashboard access will be added next.</p>
+      </body>
+    </html>
+  `);
+});
+
+// READ
 app.get("/api/capsules", (req, res) => {
   try {
     const capsules = db
-      .prepare(
-        `
+      .prepare(`
         SELECT *
         FROM capsules
         WHERE user_id = ?
         ORDER BY created_at DESC, id DESC
-        `
-      )
+      `)
       .all(DEV_USER_ID);
 
     res.json(capsules);
@@ -39,7 +111,7 @@ app.get("/api/capsules", (req, res) => {
   }
 });
 
-// CREATE - Create a capsule for the current user
+// CREATE
 app.post("/api/capsules", (req, res) => {
   try {
     const {
@@ -106,7 +178,7 @@ app.post("/api/capsules", (req, res) => {
   }
 });
 
-// UPDATE - Update a capsule owned by the current user
+// UPDATE
 app.put("/api/capsules/:id", (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -143,8 +215,7 @@ app.put("/api/capsules/:id", (req, res) => {
       });
     }
 
-    db.prepare(
-      `
+    db.prepare(`
       UPDATE capsules
       SET
         project_name = ?,
@@ -159,8 +230,7 @@ app.put("/api/capsules/:id", (req, res) => {
         screenshot_url = ?,
         notes = ?
       WHERE id = ? AND user_id = ?
-      `
-    ).run(
+    `).run(
       project_name.trim(),
       prompt_title.trim(),
       prompt_version || null,
@@ -187,7 +257,7 @@ app.put("/api/capsules/:id", (req, res) => {
   }
 });
 
-// DELETE - Delete a capsule owned by the current user
+// DELETE
 app.delete("/api/capsules/:id", (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -209,6 +279,24 @@ app.delete("/api/capsules/:id", (req, res) => {
     console.error("Error deleting capsule:", error);
     res.status(500).json({ error: "Failed to delete capsule." });
   }
+});
+
+app.get("/", (req, res) => {
+  res.send(`
+    <!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>AI Capsule</title>
+      </head>
+      <body style="font-family: Arial, sans-serif; padding: 40px;">
+        <h1>AI Capsule</h1>
+        <p>A private library for saving, reviewing and improving AI prompts.</p>
+        <a href="/login">Login with GitHub</a>
+      </body>
+    </html>
+  `);
 });
 
 app.listen(PORT, () => {
